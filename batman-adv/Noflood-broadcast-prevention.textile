@@ -4,13 +4,15 @@ Prior Readings:
 
 h1. Noflood mark
 
+_Status:_ Proposal, rejected upstream (see [[DAT_DHCP_Snooping|DAT DHCP Snooping]]). This feature is not available in batman-adv or batctl.
+
 !{width:25%}noflood-sign.png!
 
 B.A.T.M.A.N. Advanced tries to forward a multicast frame via one of its non-flooding features first. If none of them is applicable then batman-adv falls back to __classic flooding__.
 
 However, with some applications dropping a packet might be more desirable than flooding. For instance if flooding a frame would lead to a high burden for disinterested nodes in the mesh, up to congestion in the worst case.
 
-The noflood mark feature allows a user to tag frames via netfilter by custom criteria. batman-adv will then avoid flooding such frames.
+The proposed noflood mark feature would allow a user to tag frames via netfilter by custom criteria. batman-adv would then avoid flooding such frames.
 
 h2. Example Application
 
