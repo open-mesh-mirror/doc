@@ -4,7 +4,7 @@ B.A.T.M.A.N. is a proactive routing protocol for Wireless Ad&#45;hoc Mesh Networ
 
 h2(#b.a.t.m.a.n.-iii-brief-overview). B.A.T.M.A.N. III (Brief Overview)
 
-On a regular basis every B.A.T.M.A.N. node broadcasts an originator message (or OGM), thereby informing its link&#45;local neighbors about its existence (first step). Link&#45;local neighbors which are receiving the Originator messages are relaying them by rebroadcasting it, according to specific B.A.T.M.A.N. forwarding rules. The B.A.T.M.A.N. mesh network is therefore flooded with Originator messages. This flooding process will be performed by single&#45;hop neighbors in the second step, by two&#45;hop neighbors in the third step, and so forth. OGMs are send and repeated as UDP broadcasts, therefore OGMs are flooded until every node has received it at least once, or until they got lost due to packet loss of communication links, or until their TTL (time to live) value has expired. In practise OGM packet loss caused by interference, collision or congestion is significant. The number of OGMs received from a given Originator via each link&#45;local neighbor is used to estimate the quality of a (single&#45;hop or multi&#45;hop) route. In order to be able to find the best route to a certain originator, B.A.T.M.A.N counts the originator&#45;messages received and logs which link&#45;local neighbor relayed the message. Using this information B.A.T.M.A.N. maintains a table with the best link&#45;local router towards every originator on the network. Unlike wired networks, WiFi setups often face the problem of asymetric links (Node A has a better connection towards Node B than vice versa). To ensure that the detected connections allow communication in both directions each B.A.T.M.A.N. node awaits rebroadcasts of its own OGMs from its neighbors within a certain timeframe (bidirectional link check). If the OGMs are not successfully retransmitted the connection is considered too asymetric (unusable) and therefore ignored.
+On a regular basis every B.A.T.M.A.N. node broadcasts an originator message (or OGM), thereby informing its link&#45;local neighbors about its existence (first step). Link&#45;local neighbors which are receiving the Originator messages are relaying them by rebroadcasting it, according to specific B.A.T.M.A.N. forwarding rules. The B.A.T.M.A.N. mesh network is therefore flooded with Originator messages. This flooding process will be performed by single&#45;hop neighbors in the second step, by two&#45;hop neighbors in the third step, and so forth. OGMs are send and repeated as broadcasts (UDP broadcasts in the layer 3 batmand, Ethernet broadcast frames in batman-adv), therefore OGMs are flooded until every node has received it at least once, or until they got lost due to packet loss of communication links, or until their TTL (time to live) value has expired. In practise OGM packet loss caused by interference, collision or congestion is significant. The number of OGMs received from a given Originator via each link&#45;local neighbor is used to estimate the quality of a (single&#45;hop or multi&#45;hop) route. In order to be able to find the best route to a certain originator, B.A.T.M.A.N counts the originator&#45;messages received and logs which link&#45;local neighbor relayed the message. Using this information B.A.T.M.A.N. maintains a table with the best link&#45;local router towards every originator on the network. Unlike wired networks, WiFi setups often face the problem of asymetric links (Node A has a better connection towards Node B than vice versa). To ensure that the detected connections allow communication in both directions each B.A.T.M.A.N. node awaits rebroadcasts of its own OGMs from its neighbors within a certain timeframe (bidirectional link check). If the OGMs are not successfully retransmitted the connection is considered too asymetric (unusable) and therefore ignored.
 
 h1(#b.a.t.m.a.n.-iv-tq). B.A.T.M.A.N. IV (TQ)
 
@@ -18,15 +18,30 @@ To overcome this flaw B.A.T.M.A.N. IV has been enhanced with the Transmit Qualit
 
 h2(#the-b.a.t.m.a.n.-iv-originator-message-format). The B.A.T.M.A.N. IV Originator Message Format
 
+batman-adv uses the following OGM header (struct batadv_ogm_packet, 24 bytes):
 
-|_.              |_. 00           |_. 01           |_. 02           |_. 03           |
-| 00-03          | Version        | Flags          | TTL            | GW Flags       |
-| 04-07          |\2. Seqence Number               |\2.  GW Port                     |
-| 08-11          |\4. Originator Address                                             |
-| 11-15          |\4. Previous Sender Address                                        |
-| 16-19          | TQ             | HNA length     |\2. (...)                        |
+<pre>
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ | Packet Type   |    Version    |      TTL      |     Flags     |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |                       Sequence Number                         |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |                     Originator Address                        |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |  (cont'd) Originator Address  |    Previous Sender Address    |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |             (cont'd) Previous Sender Address                  |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |   Reserved    |      TQ       |          TVLV length          |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |                        TVLV data ...                          |
+</pre>
 
-Table: B.A.T.M.A.N. IV (Layer 3) Packet Format
+* Packet type: BATADV_IV_OGM (0x00)
+* Flags: NOT_BEST_NEXT_HOP (0x01), PRIMARIES_FIRST_HOP (0x02, unused), DIRECTLINK (0x04)
+* TVLV data: additional information like gateway and translation table (client announcement) data, see [[TVLV]]. They replace the HNA messages and gateway fields of the layer 3 batmand.
 
 h2(#the-transmit-quality). The Transmit Quality
 
@@ -117,9 +132,9 @@ Example: 3 nodes (A, B and C) in a row (A can hear B but not C). Node A emits an
 
 !echo_cancel1.png(communication without echo cancellation)!
 
-To detect echos (messages that already passed through a node) B.A.T.M.A.N. IV introduces a new protocol field called &quot;previous sender&quot; which contains the IP address of the node rebroadcasting the OGM. Whenever a node receives a message from a neighbor it will fill the &quot;previous sender&quot; field with the address of the sending neighbor before rebroadcasting it. If a node detects its own IP address in the &quot;previous sender&quot; field the packet will be ignored.
+To detect echos (messages that already passed through a node) B.A.T.M.A.N. IV introduces a new protocol field called &quot;previous sender&quot; which contains the (MAC) address of the node rebroadcasting the OGM. Whenever a node receives a message from a neighbor it will fill the &quot;previous sender&quot; field with the address of the sending neighbor before rebroadcasting it. If a node detects its own address in the &quot;previous sender&quot; field the packet will be ignored.
 
-Back to the example: Node B will ignore (drop) the packet coming back from node C as node C wrote the IP address of node B in the &quot;previous sender&quot; field.
+Back to the example: Node B will ignore (drop) the packet coming back from node C as node C wrote the address of node B in the &quot;previous sender&quot; field.
 
 !echo_cancel2.png(communication with echo cancellation)!
 
@@ -133,41 +148,38 @@ Example: The nodes A, B and C that are connected to a network switch. Node A ori
 
 !hop_penalty_new1.png(switched setup without applied hop penalty)!
 
-To overcome this issue B.A.T.M.A.N. IV introduces a hop penalty: Every time an OGM passes a node the TQ value will be decreased by a fixed value regardless of the asymetric link penalty before rebroadcasting the packet. In the given example it decrease the value of the route via node B and favors the direct connection. [penalty2 bild]
+To overcome this issue B.A.T.M.A.N. IV introduces a hop penalty: Every time an OGM passes a node the TQ value will be reduced by a configurable hop penalty (TQ = TQ * (255 - hop penalty) / 255, default hop penalty: 30) regardless of the asymetric link penalty before rebroadcasting the packet. An additional hop penalty is applied when the OGM is rebroadcasted on the same WiFi interface it was received on, and a per-interface hop penalty (default: 0) can be configured. In the given example it decrease the value of the route via node B and favors the direct connection. [penalty2 bild]
 
 !hop_penalty_new2.png(switched setup with applied hop penalty)!
 
 h2(#packet-aggregation). Packet Aggregation
 
-In dense node areas with low packet loss B.A.T.M.A.N. III generates quite some packets which increases the probability of collisions, wastes air time and causes more CPU load. Each OGM being 20 Bytes small, B.A.T.M.A.N. IV introduces a packet aggregation that combines several distinct OGMs into one packet. To achieve this B.A.T.M.A.N. IV holds back packets that are to be sent and waits for incoming packets to append them before broadcasting the single aggregated packet.
+In dense node areas with low packet loss B.A.T.M.A.N. III generates quite some packets which increases the probability of collisions, wastes air time and causes more CPU load. As each OGM is small (24 Bytes header plus TVLV data in batman-adv), B.A.T.M.A.N. IV introduces a packet aggregation that combines several distinct OGMs into one packet. To achieve this B.A.T.M.A.N. IV holds back packets that are to be sent and waits for incoming packets to append them before broadcasting the single aggregated packet.
 
-Every OGM consists of the static B.A.T.M.A.N. IV header (see: originator message format) plus the dynamic HNA message part.
+Every OGM consists of the static B.A.T.M.A.N. IV header (see: originator message format) plus the dynamic TVLV data part, whose length is stored in the TVLV length field. An aggregated packet is a sequence of such OGMs:
 
-|_.              |_. 00           |_. 01           |_. 02           |_. 03           |
-| 00-03          |\4. HNA address                                                    |
-| 04-07          |\2. Subnetmask                   |                |                |
+<pre>
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |              OGM header #1 (TVLV length = n1)                 |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |              TVLV data #1 (n1 bytes)                          |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |              OGM header #2 (TVLV length = n2)                 |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |              TVLV data #2 (n2 bytes)                          |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |              ...                                              |
+</pre>
 
-Table: HNA (Layer 3) Message Format
+batman-adv aggregates at most 32 OGMs and 512 bytes (or less if the interface MTU is smaller) into one packet and holds back an OGM for at most 100 ms for this purpose.
 
-B.A.T.M.A.N. IV allows to append none, one or multiple HNA messages. As each OGM may carry multiple HNA information it is necessary to store the number of HNA messages in the newly created HNA length field.
-
-|_.              |_. 00           |_. 01           |_. 02           |_. 03           |
-| 00-03          | Version        | Flags          | TTL            | GW Flags       |
-| 04-07          |\2. Seqence Number               |\2. GW Port                      |
-| 08-11          |\4 . Originator Address                                            |
-| 11-15          |\4. Previous Sender Address                                        |
-| 16-19          | TQ             | HNA length = 2 |\2. HNA address #1               |
-| 20-23          |\2. HNA address #1 (continued)   | Subnetmask #1  | HNA address #2 |
-| 24-27          |\3. HNA address #2 (continued)                    | Subnetmask #2  |
-| 28-31          |\4.  next B.A.T.M.A.N. IV header                                   |
-
-Table: Example B.A.T.M.A.N. IV (Layer 3) Aggregated Packet
+(The layer 3 batmand used HNA messages instead of TVLV data, with an "HNA length" field in the OGM header.)
 
 h2(#multiple-interfaces). Multiple Interfaces
 
 In order to support nodes with several network interfaces B.A.T.M.A.N. needs to detect which link connects to what interface. As every incoming packet is rebroadcasted via all existing interfaces B.A.T.M.A.N. IV needs to use a flag (direct link flag) to distinguish between real connections and rebroadcasts.
 
-The detection process: Node A emits an OGM without any enabled flags. The neighbor B receives the message and checks whether the UDP sender address and the originator address are equal. If so it will rebroadcasting the OGM with the direct link flag enabled otherwise the flags are not changed. Once node A receives this rebroadcast of its own OGM it recognizes this neighbor as single&#45;hop neighbor due to the existing direct link flag. If node A received this package via the same interface it was sent out (incoming interface address equals originator address) node A will accept this package and increase the the Echo Quality (EQ) packet count. Its ignored otherwise.
+The detection process: Node A emits an OGM without any enabled flags. The neighbor B receives the message and checks whether the sender (Ethernet source) address and the originator address are equal. If so it will rebroadcast the OGM with the direct link flag enabled, otherwise the direct link flag is cleared. Once node A receives this rebroadcast of its own OGM it recognizes this neighbor as single&#45;hop neighbor due to the existing direct link flag. If node A received this package via the same interface it was sent out (incoming interface address equals originator address) node A will accept this package and increase the the Echo Quality (EQ) packet count. Its ignored otherwise.
 
 Examples: Node A hast 2 interfaces and broadcasts the OGM of one interface over both interfaces to make it known in the mesh cloud. Node B also has 2 interfaces and receives this broadcast via both. The OGM that orignated via the interface it belongs to is accepted to other one ignored (for further interface detection).
 
