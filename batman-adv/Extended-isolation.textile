@@ -25,6 +25,12 @@ The next step it is to configure batman-adv properly, meaning that the user must
 # batctl isolation_mark 0x06/0xFFFFFFFF # VALUE/MASK
 </pre>
 
+The isolation mark is only evaluated when the AP isolation is enabled (for untagged traffic or for the respective VLAN):
+
+<pre>
+# batctl ap_isolation 1
+</pre>
+
 As reported in the example above, the isolation mark needs to be configured in batman-adv in the form _VALUE/MASK_ in order to keep the mechanism as flexible as possible.
 The fwmark value attached to a given packet can be (and usually is) used by several components in the kernel and therefore, to avoid colliding and breaking those other mechanisms, batman-adv should work only on a limited number of bits within this field. The MASK part is a (hexadecimal) bitmask representing which bits batman-adv is allowed to work with, while the VALUE represent the real value that has to be used. Due to the restriction given by MASK, the VALUE is altered in order to avoid touching any bit that is not selected by the former.
 
@@ -36,7 +42,7 @@ Clients recognised as _isolated_ are marked with a special TT flag, namely TT_CL
 h2. Dropping logic
 
 Now that all the nodes in the network have the needed information there are two possible scenarios:
-# a unicast packet has to travel over the mesh from an isolated client to another isolated client => the packet is dropped at the source node
+# a unicast packet has to travel over the mesh from an isolated client to another isolated client => the packet is dropped at the source node (and, if it still reaches the destination node, also there)
 # a broadcast packet is sent by an isolated client => every receiving node marks the locally generated copy of the packet with the configured isolation mark. This way any firewall rule on the receiving endpoint can play the same game like if the packets were locally generated.
 The marking upon reception mechanism is possible thanks to the TT_CLIENT_ISOLA flag that has been previously spread in the network (the original mark is not involved at all in this operation).
 
