@@ -1,6 +1,6 @@
 h1. Originator message (OGM)
 
-??This page is work-in-progress and will state the BATMAN V algorithm later.??
+*Note:* This page is a historical design draft for a TQ based B.A.T.M.A.N. V. It differs from the actual implementation in batman-adv: B.A.T.M.A.N. V uses a throughput based metric, a different packet format and no router list with buffered OGMs. See [[OGMv2]] and [[ELP]] for the implemented protocol and [[BATMAN_IV|B.A.T.M.A.N. IV]] for the TQ based protocol.
 
 h2. 1. Introduction
 
@@ -96,6 +96,8 @@ Each node periodically (OGM interval) generates a single OGM which is broadcaste
 </pre>
 
 As well as a possible TT change entry. See [[Client-announcement]] for details.
+
+Note: This draft packet format was never implemented. See [[OGMv2]] for the packet format used by B.A.T.M.A.N. V and [[BATMAN_IV|B.A.T.M.A.N. IV]] for the B.A.T.M.A.N. IV OGM format. TT and gateway information are transported in [[TVLV]] containers.
 
 h3. 4.2. Receiving Originator Messages
 
