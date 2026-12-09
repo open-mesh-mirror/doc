@@ -1,7 +1,3 @@
-{{include(open-mesh:TemplateDeprecated)}}
-
-This page is not in sync with the actual implementation. Neither the packet format matches nor the use as unicast probe frames is explained.
-
 h1. Echo Location Protocol (ELP)
 
 !https://upload.wikimedia.org/wikipedia/commons/e/e1/Animal_echolocation.svg!:https://en.wikipedia.org/wiki/File:Animal_echolocation.svg
@@ -12,7 +8,7 @@ _Image Source_: "Petteri Aimonen, Wikimedia Commons":https://en.wikipedia.org/wi
 h2. 1. Definitions
 
 * Node - A mesh router which utilizes the B.A.T.M.A.N. protocol as specified in this document on at least one network interface.
-* originator - A node broadcasting its own OGMs (see [[OGM]] for details) that is therefore addressable within the mesh network routing layer. It is uniquely identifiable by its originator address. [[batman-adv:Doc-overview|B.A.T.M.A.N.-Advanced]] uses the MAC address of its primary hard interface.
+* originator - A node broadcasting its own OGMs (see [[OGMv2]] for details) that is therefore addressable within the mesh network routing layer. It is uniquely identifiable by its originator address. [[batman-adv:Doc-overview|B.A.T.M.A.N.-Advanced]] uses the MAC address of its primary hard interface.
 * hard-interface - Network interface utilized by B.A.T.M.A.N. for its own Ethernet frames. 
 * Neighbor: An ELP sender within one hop distance (note, this is defined differently for the OGM protocol)
 
@@ -24,7 +20,8 @@ h3. 2.1. Neighbor List
 * Originator Address: The originator address of the node.
 * Last Received Sequence Number: The sequence number of the last received ELP message
 * Last Seen: The time when the last ELP message was received
-* metric: the EWMA of the metric towards this neighbor
+* ELP Interval: The ELP interval announced in the last received ELP message
+* metric: the EWMA of the throughput towards this neighbor (see section 3.4)
 
 h3. 2.2. Originator List
 
@@ -40,35 +37,31 @@ Each node periodically (ELP interval) generates and broadcasts ELP messages for 
 
 +The Echo Location Protocol (ELP) Format:+
 
-* Packet type: Initialize this field with the ELP packet type.
+* Packet type: Initialize this field with the ELP packet type (BATADV_ELP, 0x03).
 * Version: Set your internal compatibility version.
-* TTL: not used.
-* Num Neigh: The number of neighbors that this neighbour already discovered with the interface where this packet was sent.
-* Sequence number: On first broadcast set the sequence number to an arbitrary value and increment the field by one for each following broadcast.
-* Interval: Set to the current ELP interval of this interface in milliseconds. The default interval is 500ms and it may be reconfigured during run-time.
 * Originator Address: Set this field to the primary MAC address of this B.A.T.M.A.N. node.
+* Sequence number: On first broadcast set the sequence number to an arbitrary (random) value and increment the field by one for each following broadcast.
+* Interval: Set to the current ELP interval of this interface in milliseconds. The default interval is 500ms and it may be reconfigured during run-time.
 
-If this B.A.T.M.A.N. interface wants to announce neighboring nodes it should append a neighbor entry message for each neighbor to be announced and fill the "number of neighbors" field accordingly.
+ELP messages have no TTL field and do not announce any neighbors.
 
 <pre>
  0                   1                   2                   3
  0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2
  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
- | Packet Type   |    Version    |      TTL      |   Num Neigh   |
+ | Packet Type   |    Version    |      Originator Address       |
+ +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ |                (cont'd) Originator Address                    |
  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
  |                       Sequence Number                         |
  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
  |                          Interval                             |
  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
- |                     Originator Address                        |
- +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
- |      Originator Address       |                               |
- +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 </pre>
 
-h4. 3.3.1. ELP minimum packet size / padding
+h4. 3.1.1. ELP padding
 
-An ELP packet should be padded to at least 300 Bytes (excluding ethernet frame header) and may be padded to up to 1500 Bytes. Especially on wireless interfaces the packet size of broadcast packets can have quite an impact on the probability of arrival.
+The broadcasted ELP packet is followed by 4 bytes of zero padding.
 
 h3. 3.2. Receiving Echo Location Messages (ELP)
 
@@ -76,22 +69,36 @@ Upon receiving an ELP packet a node must perform the following preliminary check
 
 * If the ELP contains a version which is different to the own internal version the message must be silently dropped (thus, it must not be further processed).
 * If the sender address of the ELP message is an Ethernet multicast (including broadcast) address the message must be silently dropped.
-* If the destination address of the ELP message is a unicast address the message must be silently dropped.
-* If the originator address of the ELP message is our own the message must be silently dropped as this ELP message originated from this node.
+* If the destination address of the ELP message is a unicast address the message must be silently dropped. This also applies to the unicast probe packets (see section 3.4).
+* If the sender address of the ELP message is one of our own addresses the message must be silently dropped as this ELP message originated from this node.
+* If the mesh interface does not use B.A.T.M.A.N. V, the message must be silently dropped.
 
 
 h3. 3.3. Neighbor Ranking
 
 
-For each ELP message having passed the preliminary checks the following actions must be performed:
+For each ELP message having passed the preliminary checks, the originator entry and neighbor entry are created if they do not exist yet. The ELP message is then ignored if its sequence number is not newer than the last received sequence number of this neighbor, unless it is older by at least ELP_MAX_AGE (the neighbor is assumed to have been restarted). Otherwise, the following actions must be performed:
 
 * The last seen time of this neighbor interface needs to be updated.
-* The last updated time of this neighbor interface needs to be updated.
 * The elp interval of this neighbor interface needs to be updated with the elp interval set in the received ELP message.
 * The last received sequence number from this neighbor needs to be set to the sequence number of the received ELP message.
 
 
-h2. 4. Proposed Values for Constants
+h3. 3.4. Throughput Metric and Probing
+
+The throughput metric is not updated when receiving ELP messages. Instead, each time an ELP message is broadcasted on an interface, the following steps are performed for every neighbor on this interface:
+
+* If the interface is a WiFi interface and no unicast packet was sent to the neighbor within the last ELP_PROBE_MAX_TX_DIFF milliseconds, ELP_PROBES_PER_NODE unicast ELP probe packets (padded to at least ELP_MIN_PROBE_SIZE bytes) are sent to this neighbor. They trigger the throughput estimation of the WiFi rate control algorithm.
+* The current throughput towards the neighbor is determined, in this order: a throughput override configured for the interface; for WiFi interfaces the expected throughput reported by cfg80211 (or one third of the reported TX bitrate); for other interfaces the link speed reported via ethtool; otherwise THROUGHPUT_DEFAULT_VALUE.
+* The determined throughput is added to the EWMA of the throughput towards this neighbor.
+
+h2. 4. Values for Constants
+
+Throughputs are specified in units of 100 kbit/s.
 
 * _SEQNO_SIZE_: 2^32
-* _OUTDATED_MAX_: 4
+* _ELP_MAX_AGE_: 64
+* _ELP_PROBES_PER_NODE_: 2
+* _ELP_MIN_PROBE_SIZE_: 200 bytes
+* _ELP_PROBE_MAX_TX_DIFF_: 100 ms
+* _THROUGHPUT_DEFAULT_VALUE_: 10 (1 Mbit/s)
