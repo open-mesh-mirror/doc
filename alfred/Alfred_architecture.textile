@@ -34,6 +34,10 @@ h3. Network layer
 
 All communication between servers in an alfred network is done through IPv6 link-local UDP messages. This only allows communication in the current subnet but messages will not be routed between different subnets.
 
+Alternatively, alfred can operate in IPv4 mode (<code>-4 <group-address></code>). The IPv6 link-local multicast messages are then replaced by IPv4 multicast messages to the given group address.
+
+A server can listen on multiple interfaces at the same time. They are given as comma separated list (for example <code>-i br0,eth1</code>).
+
 The underlying layer can for example be batman-adv which makes all nodes in a mesh look like being connected to a big switch. This makes it possible to reach all nodes even in situations where they would not be able to reach each other through the actual link medium. Therefore, link-local messages are enough for this scenario. Deployments with a different kind of underlying layer may have to evaluate if they can provide a medium which also provides IPv6 link-local communication between all nodes.
 
 All the messages are sent through the IANA unregistered UDP/IPv6 port 0x4242 (in decimal: 16962).
@@ -44,23 +48,25 @@ The primary server will announce itself using IPv6 link-local multicast messages
 
 !announce_primary.png!
 
-The periodically (10s) transmitted announcement multicast messages will be received by the other alfred servers and be store for later. Primary servers use this information to synchronize data and secondary servers use it to have access to the global data.
+The periodically transmitted announcement multicast messages will be received by the other alfred servers and be stored for later. The announcement interval is the synchronization period (default: 10s, can be changed with <code>-p</code>/<code>--sync-period</code>). Primary servers use this information to synchronize data and secondary servers use it to have access to the global data.
 
 !primary_selection.png!
 
-The secondary servers need therefore a way to find their best primary server. The current strategy for non-batman-adv server is to choose one server randomly and and don't use an extra metric. But batman-adv networks already provide the TQ value to quantify the quality to a primary server. The best primary server is the server with the best TQ for a secondary node.
+The secondary servers need therefore a way to find their best primary server. batman-adv networks already provide the TQ value to quantify the quality to a primary server. The best primary server is the server with the best TQ for a secondary node. When batman-adv is not used (<code>-b none</code>), all primary servers are considered equal and an arbitrary one is chosen.
 
-The mac address is used by alfred to associate the messages with an unique data source. It is calculated by evaluating the received UDP/IPv6 packet source address. This mac address can then be used to retrieve the primary server TQ from the batman-adv debug tables. 
+The mac address is used by alfred to associate the messages with an unique data source. In IPv6 mode, it is calculated by evaluating the received UDP/IPv6 packet source address. In IPv4 mode, it is retrieved via ARP. The mac address is mapped to the originator of the primary server using batman-adv's translation table. The TQ of this originator is then retrieved from batman-adv via netlink.
 
 Detected neighbor servers are automatically dropped after a timeout of 60s since the last announcement was received.
 
 h3. Client data exchange
 
-The client communication to the alfred server is done through unix sockets on the same node. The path is defined as <code>/var/run/alfred.sock</code>
+The client communication to the alfred server is done through unix sockets on the same node. The default path is <code>/var/run/alfred.sock</code> and can be changed with <code>-u</code>/<code>--unix-path</code>.
 
 The used packet format is shared between the server2server and the client2server communication. There are some minor differences which will be explained later.
 
 The easiest communication is the push of data to an server. The client has to create a <code>alfred_push_data</code> packet with the attached data at the end. The server receives it, stores it, closes the client connection and handles the forwarding of the data to the other servers in the alfred network.
+
+The client should set the source mac address of the data block to 00:00:00:00:00:00. The server will then replace it with the mac address of its (first) interface. Only servers in primary mode accept data with a different source mac address from clients.
 
 Slightly more complicated is the request of data from a primary server. The client has to send an <code>alfred_request</code> packet to the primary server with the type it requests. The reply will be an arbitrary number of <code>alfred_push_data</code> packets of the requested type which contain the data set by the clients on this node and from other nodes. The data from other servers will only be as new as the latest successful data synchronization.
 
@@ -74,13 +80,18 @@ This request can fail for different reasons. The secondary server uses an timeou
 
 The best practice for a client is to implement the handling of error messages even when it is only used together with primary servers.
 
+Clients can also be informed about changes of the stored data:
+
+* a client can register for events with an <code>alfred_event_register</code> packet (<code>alfred -E</code>). The server keeps the connection open and sends an <code>alfred_event_notify</code> packet with the data type and source mac address whenever a data record was added or changed.
+* the server can execute a command when data changed (<code>-c</code>/<code>--update-command</code>). The numbers of the changed data types are appended as arguments to the command.
+
 h3. Synchronization
 
 Data synchronizations are done primary2primary and secondary2primary. The secondary will only send data from its clients to a single server. Primary servers are sending their stored data to all other known primary servers. This only contains the data from their local clients and data pushed from secondary server.
 
 !synchronization.png!
 
-The synchronization is started pro-actively by the secondary or primary server every 10s. It is initiated by an <code>alfred_push_data</code> packet with a transaction id and the first data blocks. This transaction id should be unique for the time of the synchronization but the same for all packets of a synchronization transaction.
+The synchronization is started pro-actively by the secondary or primary server every synchronization period (default: 10s). It is initiated by an <code>alfred_push_data</code> packet with a transaction id and the first data blocks. This transaction id should be unique for the time of the synchronization but the same for all packets of a synchronization transaction.
 
 The last packet is an <code>alfred_status</code> end packet with the number of sent <code>alfred_push_data</code> packets during this synchronization transaction. If it doesn't match with the number of packets the primary server received, then the transaction failed and the remote primary server drops the received data.
 
@@ -90,7 +101,22 @@ h2. Packet formats
 
 h3. General format
 
-The data stored in the packet headers is always stored in network byte order (big endian). The packet format is TLV based (type, value, length) which appears in different headers. The type is only defined by alfred for the outer TLV and can be <code>PUSH_DATA(0)</code>, <code>ANNOUNCE_PRIMARY(1)</code>, <code>REQUEST(2)</code>, <code>STATUS_TXEND(3)</code>, <code>STATUS_ERROR(4)</code>. The only special type is <code>MODESWITCH(5)</code> which is used internally to switch a server between primary and secondary mode.
+The data stored in the packet headers is always stored in network byte order (big endian). The packet format is TLV based (type, value, length) which appears in different headers. The type is only defined by alfred for the outer TLV and can be:
+
+|_. Type |_. Name |_. Used for |
+| 0 | <code>PUSH_DATA</code> | network + unix socket |
+| 1 | <code>ANNOUNCE_PRIMARY</code> | network |
+| 2 | <code>REQUEST</code> | network + unix socket |
+| 3 | <code>STATUS_TXEND</code> | network |
+| 4 | <code>STATUS_ERROR</code> | unix socket |
+| 5 | <code>MODESWITCH</code> | unix socket |
+| 6 | <code>CHANGE_INTERFACE</code> | unix socket |
+| 7 | <code>CHANGE_BAT_IFACE</code> | unix socket |
+| 8 | <code>SERVER_STATUS</code> | unix socket |
+| 9 | <code>EVENT_REGISTER</code> | unix socket |
+| 10 | <code>EVENT_NOTIFY</code> | unix socket |
+
+The types 5 to 10 are only used to control the local server and are described in [[Alfred_architecture#Unix-socket-control-messages|Unix socket control messages]].
 
 The length value is always the length of the payload following the TLV. This is especially important when multiple TLV + payload blocks appear after each other.
 
@@ -140,6 +166,17 @@ The payload of the <code>alfred_push_data</code> packet after the transaction in
 
 The number of <code>alfred_data</code> blocks in a single <code>alfred_push_data</code> has always to be *1* for communication via unix sockets. The aggregation of multiple data blocks is only allowed for communication via UDP/IPv6.
 
-Alfred allows type from 65 up to 255 as general types for client data. 0 - 64 are reserved (e. g. batadv-vis(1) and alfred-gpsd(2)). The version information has to be evaluated by a client to make sure that it can correctly interpret the data.
+Alfred allows type from 64 up to 255 as general types for client data. 0 - 63 are reserved (e. g. batadv-vis(1) and alfred-gpsd(2)). The version information has to be evaluated by a client to make sure that it can correctly interpret the data.
 
-One push data packet can be up to 65535 bytes in size. This limits the number of bytes per data block to 65517 bytes.
+One alfred packet can be up to 65527 bytes in size (the maximum UDP payload). This limits the number of bytes per data block to 65509 bytes.
+
+h3. Unix socket control messages
+
+The following messages are only exchanged between a client and the server on the same node via the unix socket:
+
+|<code>MODESWITCH</code> (5)|switch the server between secondary (0) and primary (1) mode (<code>alfred -M</code>)|
+|<code>CHANGE_INTERFACE</code> (6)|replace the list of interfaces the server is using. The interfaces are given as comma separated string (<code>alfred -I</code>)|
+|<code>CHANGE_BAT_IFACE</code> (7)|change the batman-adv interface used for the best server selection (<code>alfred -B</code>)|
+|<code>SERVER_STATUS</code> (8)|request the status of the server (<code>alfred -S</code>). The reply is a <code>SERVER_STATUS</code> packet which contains TLVs for the operation mode, each network interface (including whether it is active) and the batman-adv interface|
+|<code>EVENT_REGISTER</code> (9)|register the client for event notifications (<code>alfred -E</code>)|
+|<code>EVENT_NOTIFY</code> (10)|sent by the server to registered clients when a data record was added or changed. It contains the data type and the source mac address of the record|
