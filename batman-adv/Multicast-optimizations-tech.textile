@@ -96,17 +96,17 @@ Example: ff0e::101 (NTP) |
 
 ¹: These addresses cannot be considered for optimization towards nodes which have a bridge interface on top of their batman interface as they are not snoopable. See  [[multicast-optimizations-flags#BATADV_MCAST_WANT_ALL_UNSNOOPABLES]] for details.
 
-²: In bridged scenarios, an IGMP/MLD querier needs to be present in the mesh. Also, a 3.17 kernel or newer is required.
+²: In bridged scenarios, an IGMP/MLD querier needs to be present in the mesh.
 
-³: Routable IPv4 multicast addresses in bridged scenarios require a 5.14 kernel or newer and "batman-adv 2021.2":https://www.open-mesh.org/news/104 or newer. Before that only supported without bridges.
+³: Routable IPv4 multicast addresses in bridged scenarios require "batman-adv 2021.2":https://www.open-mesh.org/news/104 or newer. Before that only supported without bridges.
 
-⁴: With a 5.14 kernel or newer and "batman-adv 2021.2":https://www.open-mesh.org/news/104 or newer proper "MRD":https://www.rfc-editor.org/rfc/rfc4286.html support is used to detect multicast routers. Otherwise with "batman-adv v2019.3":https://www.open-mesh.org/news/92 until v2021.1 multicast routers are "guessed" by listeners on ff02::2. Which will "overestimate" by including unicast routers without multicast routing, too.
+⁴: With "batman-adv 2021.2":https://www.open-mesh.org/news/104 or newer proper "MRD":https://www.rfc-editor.org/rfc/rfc4286.html support is used to detect multicast routers. Otherwise with "batman-adv v2019.3":https://www.open-mesh.org/news/92 until v2021.1 multicast routers are "guessed" by listeners on ff02::2. Which will "overestimate" by including unicast routers without multicast routing, too.
 
 For details on IPv4 and IPv6 multicast address ranges check out this detailed article on "Wikipedia":https://en.wikipedia.org/wiki/Multicast_address.
 
 h3. Routable multicast addresses
 
-For routable multicast addresses, further consideration has to be given: The according multicast packets not only need to be forwarded to any multicast listener on the local link, but to any multicast router, too. Otherwise off-link listeners, which are only reachable via a layer 3 multicast router, would not receive these multicast packets anymore. batman-adv detects node local multicast routers through _/proc/sys/net/<ipv4|ipv6>/conf/<iface>/mc_forwarding_ and uses a bridge's "Multicast Router Discovery":https://tools.ietf.org/search/rfc4286 capabilities for bridged-in hosts.
+For routable multicast addresses, further consideration has to be given: The according multicast packets not only need to be forwarded to any multicast listener on the local link, but to any multicast router, too. Otherwise off-link listeners, which are only reachable via a layer 3 multicast router, would not receive these multicast packets anymore. batman-adv detects node local multicast routers through _/proc/sys/net/<ipv4|ipv6>/conf/<dev>/mc_forwarding_ (of the bridge or, without a bridge, of the batman-adv interface) and uses a bridge's "Multicast Router Discovery":https://tools.ietf.org/search/rfc4286 capabilities for bridged-in hosts.
 
 h2. Limitations
 
