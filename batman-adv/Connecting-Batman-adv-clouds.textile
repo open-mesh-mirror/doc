@@ -1,5 +1,7 @@
 h1. Interconnecting batman-adv clouds
 
+_Status:_ Concept only, not implemented in batman-adv.
+
 h2. Overview
 
 A scenario which is becoming more and more common in mesh deployments is the existance of two or more batman-adv clouds interconnected via Layer3 routing.
