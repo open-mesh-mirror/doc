@@ -22,7 +22,6 @@ It could also be the case that before the network get in sync again the client r
 # X moves from B to C
 # C sends a ROAM_ADV to node A (same mechanism of point 2)
 # A updates its global table in order to reroute the packets to the correct (new) destination
-# A sends a ROAM_ADV to B to tell it that the roaming phase is over and that the client "came back" (new feature to avoid B to do not re-route packets correctly)
 
 In this way data will be still sent to A first and then rerouted to the correct location with no loss.
 
@@ -38,7 +37,7 @@ As described in the [[Client-announcement|client announcement document]] each no
 
 A node receiving a roaming advertisement message will add a global translation table entry pointing towards the new mesh node, remove the client address from its local table and announces that change with the next OGM. The sender of the roaming advertisement message will complete a similar operation: The client's global entry is removed, the local entry is added and change propagated with the coming OGM. All inconsistencies will be cleaned up by the ttvn/CRC32 system once the new OGMs reach the nodes.
 
-However, neighboring nodes face an interesting problem: If the OGM from the new mesh node containing the "add event" is received before the OGM with "delete event" is coming in, the delete event is silently discarded. But if a node receives the "delete event" first, it has no working route towards the client until the "add event" shows up. To solve this problem the "delete event" comes with a roaming flag (TT_GLOBAL_ROAM) which tells neighboring nodes to use this route until the "add event" arrives. It also excludes this entry from the CRC32 checksum computation. 
+However, neighboring nodes face an interesting problem: If the OGM from the new mesh node containing the "add event" is received before the OGM with "delete event" is coming in, the delete event is silently discarded. But if a node receives the "delete event" first, it has no working route towards the client until the "add event" shows up. To solve this problem the "delete event" comes with a roaming flag (TT_CLIENT_ROAM) which tells neighboring nodes to use this route until the "add event" arrives. It also excludes this entry from the CRC32 checksum computation. 
 
 h2. Limitations
 
