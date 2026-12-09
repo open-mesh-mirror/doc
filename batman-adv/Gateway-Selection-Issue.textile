@@ -25,7 +25,7 @@ N1$ batctl gwl
   GW3               (      941.1) GW1               [  mesh-vpn]: 1000.0/1000.0 MBit
 </code></pre>
 
-Node N1 correctly selects GW1 as its best gateway thanks to the hop penalty which reduces the throughput by 230/255 = 5.9%. The difference is larger than the configured 5.0 MBit selection class, so node N1 will always select GW1 as its gateway for the unicasted DHCP packets.
+Node N1 correctly selects GW1 as its best gateway thanks to the hop penalty which reduces the throughput by 15/255 = 5.9%. The difference is larger than the configured 5.0 MBit selection class, so node N1 will always select GW1 as its gateway for the unicasted DHCP packets.
 
 On node N2 however the table gateway table looks as follows:
 <pre><code>
