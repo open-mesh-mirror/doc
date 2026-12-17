@@ -39,21 +39,33 @@ into all virtual instances. It can be used to exchange files between the
 instances and the host.
 
 The openwrt build result openwrt-x86-64-combined-ext4.img.gz has to be
-extracted and copied to the path with the other scripts.
+extracted and copied to the shared path (see below).
 
-Start scripts for the simple environment
-----------------------------------------
+Scripts for the simple environment
+----------------------------------
 
 The virtual instances and the virtual network will be started using a
 set of simple scripts. This simplifies everything and makes the setup
-more reproducible.
+more reproducible. The scripts are maintained in the
+`qemu-batman repository <https://git.open-mesh.org/qemu-batman.git/>`__:
+
+.. code-block:: sh
+
+  git clone https://git.open-mesh.org/qemu-batman.git
+  cd qemu-batman
+
+The directory of the repository is also the shared path. The image and
+other files for the instances are stored there too. Local defaults for
+the scripts (like ``NUM_SESSIONS`` or ``IMAGE``) can be stored in
+``run.conf``. The settings are described in the ``README.rst`` of the
+repository.
 
 .. _devtools-openwrt-in-qemu-virtual-network-initialization:
 
 Virtual network initialization
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The virtual network (bridge br-qemu with 3 tap devices) has to be
+The virtual network (bridge br-qemu with one tap device per instance) has to be
 started first to have a simple network. All devices in this virtual
 network can talk to each other - which is not optimal for tests but
 enough for a start. More complex network setups can be on the pages
@@ -64,25 +76,18 @@ user. This allows the qemu instance to start up without being root.
 
 .. code-block:: sh
 
-  cat > virtual-network.sh << "EOF"
-  #! /bin/sh
+  ./setup-network.sh
 
-  USER="$(whoami)"
-  BRIDGE=br-qemu
-  NUM_SESSIONS=3
+It creates one tap interface per instance (``NUM_SESSIONS``). Existing
+interfaces are kept. The script can therefore be started again when
+more instances are needed.
 
-  sudo ip link add "${BRIDGE}" type bridge
-  for i in $(seq 1 "${NUM_SESSIONS}"); do
-          sudo ip tuntap add dev tap$i mode tap user "$USER"
-          sudo ip link set tap$i up
-          sudo ip link set tap$i master "${BRIDGE}"
-  done
-
-  sudo ip link set "${BRIDGE}" up
-  sudo ip addr replace 192.168.251.1/24 dev "${BRIDGE}"
-  EOF
-
-  chmod +x virtual-network.sh
+The bridge requires root rights. When this is not possible (for example
+for automated tests), ``run.sh`` can instead connect all instances
+through a QEMU multicast socket on the loopback interface. This also
+creates a single broadcast domain but neither needs root rights nor
+``setup-network.sh``. It is selected with ``NETWORK=mcast``. The host
+cannot reach the instances over this network.
 
 .. _devtools-openwrt-in-qemu-vm-instances-bringup:
 
@@ -94,10 +99,20 @@ image is specified as drive for each instance then writes to this file
 would conflict and data corruption be the result. To avoid this, each
 instance gets its own (copy on write) snapshot of the base image.
 
-The three node environment must be started inside a screen session. Each
-instance will end up in an own screen window. This allows access to the
-serial console of each instance while having each instance’s output
-separated from each other.
+The script has two modes:
+
+interactive (default)
+  The instances must be started inside a screen session. Each instance
+  ends up in its own screen window. This allows access to the serial
+  console and the QEMU monitor (``Ctrl-a c``) of each instance while
+  having each instance’s output separated from each other.
+
+batch (``BATCH=1``)
+  No screen session is needed. The instances run in the background, the
+  test in ``test-init.sh`` is started automatically and the script waits
+  until all instances powered off. Its exit code tells whether the test
+  passed. This mode can be used from scripts or by coding agents. See
+  :ref:`devtools-openwrt-in-qemu-batch-mode`.
 
 The qemu instance is started in a rather specific way to enable all
 features which might be needed during the test:
@@ -106,6 +121,7 @@ features which might be needed during the test:
   emulation as much as possible)
 * no graphic display is activated
 * serial output is enabled for kernel output and login shell
+* the serial output is also written to ``machines/console<N>.log``
 * 2 core SMP is activated to better see effects of multicore systems
 * 512 MB RAM is provided to the virtual instance
   (`KSM <https://en.wikipedia.org/wiki/Kernel_same-page_merging>`__
@@ -118,73 +134,13 @@ features which might be needed during the test:
 * a shared path from host is provided for the client
 * the qemu gdb server is enabled to allow
   :doc:`kernel debugging <Kernel_debugging_with_qemu\'s_GDB_server>`
+* an additional QEMU monitor is available on the unix socket
+  ``machines/monitor<N>.sock``. Scripts can use it without touching the
+  console, e.g. ``echo "info status" | socat - UNIX-CONNECT:machines/monitor1.sock``
 
-The ``SHARED_PATH`` in run.sh has to be changed to a valid path which is
-used to share things like a precompiled batman-adv.ko and other tools
-
-.. code-block:: sh
-
-  cat > run.sh << "EOF"
-  #! /bin/bash
-
-  BOOTARGS=()
-
-  if [ -z "${STY}" ]; then
-      echo "must be started inside a screen session" >&2
-      exit 1
-  fi
-
-  SHARED_PATH="$(pwd)"
-  NUM_SESSIONS=3
-
-  ## OpenWrt in QEMU
-  BASE_IMG=openwrt-x86-64-combined-ext4.img
-  BASE_IMG_FMT=raw
-  BOOTARGS+=("-serial" "chardev:charconsole0")
-
-  ## Kernel hacking Debian image
-  #BASE_IMG=debian.qcow2
-  #BASE_IMG_FMT=qcow2
-  #BOOTARGS+=("-bios" "qboot/build/bios.bin")
-  #BOOTARGS+=("-kernel" "linux-next/arch/x86/boot/bzImage")
-  #BOOTARGS+=("-append" "root=/dev/sda rw console=hvc0 nokaslr tsc=reliable no_timer_check noreplace-smp rootfstype=ext4 rcupdate.rcu_expedited=1 reboot=t pci=lastbus=0 i8042.direct=1 i8042.dumbkbd=1 i8042.nopnp=1 i8042.noaux=1 no_hash_pointers")
-  #BOOTARGS+=("-device" "virtconsole,chardev=charconsole0,id=console0")
-
-  for i in $(seq 1 "${NUM_SESSIONS}"); do
-      if [ ! -e "/sys/class/net/tap${i}" ]; then
-          echo "hub script must be started first to create tap$i interface" >&2
-          exit 1
-      fi
-  done
-
-  mkdir -p machines
-  chattr +C machines || true
-
-  for i in $(seq 1 "${NUM_SESSIONS}"); do
-      normalized_id="$(echo "$i"|awk '{ printf "%02d\n",$1 }')"
-      twodigit_id="$(echo $i|awk '{ printf "%02X", $1 }')"
-
-      qemu-img create -b ../"${BASE_IMG}" -f qcow2 -F "${BASE_IMG_FMT}" machines/root.cow$i
-      screen qemu-system-x86_64 -enable-kvm -name "instance${i}" \
-          -display none -no-user-config -nodefaults \
-          -m 512M,maxmem=2G,slots=2 -device virtio-balloon \
-          -cpu host -smp 2 -machine q35,accel=kvm,usb=off,dump-guest-core=off \
-          -device virtio-scsi-pci \
-          -device scsi-hd,drive=drive0 \
-          -drive file=machines/root.cow$i,if=none,id=drive0,cache=unsafe,discard=unmap \
-          -nic tap,ifname=tap$i,script=no,downscript=no,model=virtio,mac=02:ba:de:af:fe:"${twodigit_id}" \
-          -nic user,model=virtio,mac=06:ba:de:af:fe:"${twodigit_id}" \
-          -virtfs local,path="${SHARED_PATH}",security_model=none,mount_tag=host \
-          -gdb tcp:127.0.0.1:$((23000+$i)) \
-          -device virtio-rng \
-          -device virtio-serial,id=virtio-serial \
-          -chardev stdio,id=charconsole0,mux=on,signal=off -mon chardev=charconsole0,mode=readline \
-          "${BOOTARGS[@]}"
-      sleep 1
-  done
-  EOF
-
-  chmod +x run.sh
+``run.sh`` must be started from the shared path. The image is selected
+with ``IMAGE`` (``openwrt`` by default). ``run.sh`` stops with an error
+when the image is missing.
 
 .. _devtools-openwrt-in-qemu-automatic-test-initialization:
 
@@ -192,27 +148,18 @@ Automatic test initialization
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The test-init.sh script in the SHARED_PATH can be used to automatically
-initialize the test setup during boot. A simple example is:
+initialize the test setup during boot.
 
-.. code-block:: sh
+In batch mode, the script must also run the actual test, print the
+result and power off the instance. ``run.sh`` signals the batch mode
+through the file ``machines/batch`` in the shared path. It contains the
+number of instances. The result must be printed as ``TEST-RESULT: <exit
+code>`` on ``/dev/console``. The instances can wait for each other with
+marker files in the shared path.
 
-  cat > test-init.sh << "EOF"
-  #! /bin/sh
-
-  set -e
-
-  ## Simple batman-adv setup
-
-  rmmod batman-adv || true
-  modprobe batman-adv
-  batctl routing_algo BATMAN_IV
-  batctl if add eth0
-  batctl it 5000
-  ip link set up dev eth0
-  ip link set up dev bat0
-  EOF
-
-  chmod +x test-init.sh
+The ``examples/`` directory of the repository contains an example which
+uses this structure. It can be copied to ``test-init.sh`` and adjusted
+for the test.
 
 .. _devtools-openwrt-in-qemu-start:
 
@@ -224,8 +171,46 @@ Everything can then be started up inside a screen session
 .. code-block:: sh
 
   screen
-  ./virtual-network.sh
+  ./setup-network.sh
   ./run.sh
+
+The instances can be stopped with ``quit`` in their QEMU monitor.
+
+.. _devtools-openwrt-in-qemu-batch-mode:
+
+Batch mode
+~~~~~~~~~~
+
+A test can also run without any interaction:
+
+.. code-block:: sh
+
+  NETWORK=mcast BATCH=1 TIMEOUT=300 ./run.sh
+
+It prints one line per instance and exits with 0 only when all
+instances passed:
+
+::
+
+  instance1: OK
+  instance2: OK
+  console logs: machines/console*.log
+
+An instance fails when:
+
+* it did not power off within ``TIMEOUT`` seconds
+* the guest kernel panicked (reported by the pvpanic device, requires
+  ``CONFIG_PVPANIC`` and ``CONFIG_PVPANIC_MMIO`` in the guest kernel)
+* ``TEST-RESULT`` is missing or not 0
+* the console log contains a kernel splat (``BUG:``, ``WARNING:``,
+  KASAN, lockdep, ...). The patterns can be changed with ``SPLAT_REGEX``.
+
+When one instance fails, the other instances are stopped too. The
+consoles stay reachable while a batch run is active:
+
+.. code-block:: sh
+
+  socat -,raw,echo=0,escape=0x1d UNIX-CONNECT:machines/console1.sock
 
 .. |image0| image:: openwrt_in_qemu.svg
 
