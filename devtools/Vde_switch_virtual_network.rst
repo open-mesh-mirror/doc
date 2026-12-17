@@ -84,10 +84,11 @@ unfortunately not be simulated with this system.
 
 For advanced testing it might be necessary to apply the aforementioned
 link defects to some packets only whereas other packets are able to
-traverse the emulated environment unharmed. Once you applied the
-‘ethertype’ patch you can specify an ethertype which wirefilter will
-simply forward. To apply a packet loss of 50% to all packets except
-batman-adv packets, run:
+traverse the emulated environment unharmed. The ‘ethertype’ patch from
+the `Resources`_ section allows to specify an ethertype which wirefilter
+will simply forward. It is only available for the old vde2 2.3.1 and
+2.3.2 releases and is not part of ``setup-vde.sh``. To apply a packet
+loss of 50% to all packets except batman-adv packets, run:
 
 .. code-block:: sh
 
@@ -105,42 +106,23 @@ You can specify up to 10 packet types (separated by colon).
 Installation
 ------------
 
-Download `vde2.3.1 <https://sourceforge.net/projects/vde/files/vde2/>`__
-and the patches from the `Resources`_ section.
-
-Apply patches
-~~~~~~~~~~~~~
-
-.. code-block:: sh
-
-  cd vde-2.3.1
-  patch -p1 < ../vde2-2.3.1_colour.patch
-  # optional: ethertype filter for wirefilter
-  patch -p1 < ../vde2-2.3.1-wirefilter-ethertype.patch
-
-Compile and install vde
-~~~~~~~~~~~~~~~~~~~~~~~
+The vde_switch from the distributions doesn't support coloured ports.
+The
+`qemu-batman repository <https://git.open-mesh.org/qemu-batman.git/>`__
+contains the patches for the current
+`vde-2 <https://github.com/virtualsquare/vde-2>`__ and a script to build
+it. It clones vde-2, applies the patches from ``patches/vde-2/`` and
+installs it in ``vde/`` of the repository. Neither root rights nor a
+system-wide installation are needed:
 
 .. code-block:: sh
 
-  ./configure
-  make
-  sudo make install
+  git clone https://git.open-mesh.org/qemu-batman.git
+  cd qemu-batman
+  ./setup-vde.sh
 
-Create colourful.rc
-~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: sh
-
-  cat > colourful.rc << "EOF"
-  port/setcolourful 1
-  port/create 1
-  port/create 2
-  port/create 3
-  port/create 4
-  port/create 5
-  port/setcolour 1 1
-  EOF
+The patches add the coloured ports and allow frames larger than 1518
+bytes (e.g. for an MTU of 1532 on the mesh interfaces).
 
 Start of the environment
 ------------------------
@@ -148,61 +130,50 @@ Start of the environment
 Virtual network initialization
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The script does:
+``setup-network.sh`` creates the vde network when ``NETWORK=vde`` is
+set. It:
 
-* kill old instances
-* start up vde_switch instances for each host
-* install the links between the hosts. The resulting topology will be
-  similar to this:
-  |image1|
+* stops switches and links from an earlier start
+* starts one vde_switch per instance. Port 1 has colour 1 and is used
+  by the instance. All other ports have colour 0 and are used by the
+  links.
+* starts one wirefilter per link from ``VDE_LINKS``
+
+Each link in ``VDE_LINKS`` is "A B", followed by optional wirefilter
+options. Links are separated by ``;``. Without ``VDE_LINKS``, the
+instances are connected as a chain ``1-2-3-...``.
+
+The following example connects 9 instances like in the picture below.
+Each instance is connected to its next neighbor and, with 60% packet
+loss, to the instance after it:
+
+|image1|
 
 .. code-block:: sh
 
-  cat > virtual-network.sh << "EOF"
-  #!/bin/sh
-
-  NUM_SESSIONS=9
-  VDESWITCH=vde_switch
-
-  killall -q wirefilter
-  killall -q vde_switch
-
-  for i in $(seq 1 "${NUM_SESSIONS}"); do
-      ${VDESWITCH} -d --hub --sock num${i}.ctl -f colourful.rc
+  links=""
+  for i in $(seq 1 8); do
+      links="${links}$i $((i + 1));"
+  done
+  for i in $(seq 1 7); do
+      links="${links}$i $((i + 2)) -l 60;"
   done
 
-  for i in $(seq 1 $((${NUM_SESSIONS} - 1))); do
-      wirefilter --daemon -v num${i}.ctl:num$((${i} + 1)).ctl
-  done
+  NETWORK=vde NUM_SESSIONS=9 VDE_LINKS="${links}" ./setup-network.sh
 
-  for i in $(seq 1 $((${NUM_SESSIONS} - 2))); do
-      wirefilter --daemon -v num${i}.ctl:num$((${i} + 2)).ctl -l 60
-  done
-  EOF
-
-  chmod +x virtual-network.sh
+``NETWORK``, ``NUM_SESSIONS`` and ``VDE_LINKS`` can also be stored in
+``run.conf``.
 
 VM instances bringup
 ~~~~~~~~~~~~~~~~~~~~
 
 The :ref:`run.sh from the OpenWrt environment <devtools-openwrt-in-qemu-vm-instances-bringup>`
-can mostly be reused. There are only minimal
-adjustments required. A vde NIC has to be added as additional
-``NETWORK`` type:
+connects each instance to port 1 of its switch when ``NETWORK=vde`` is
+set:
 
-.. code-block:: diff
+.. code-block:: sh
 
-       mcast)
-           MESH_NIC="socket,mcast=230.0.0.1:1234,localaddr=127.0.0.1,model=virtio,mac=${mac}"
-           ;;
-  +    vde)
-  +        MESH_NIC="vde,sock=num${i}.ctl,port=1,model=virtio,mac=${mac}"
-  +        ;;
-
-The instances are then started with ``NETWORK=vde ./run.sh``.
-
-It is also possible to have both (just with different mac addresses) to
-allow SSH access to the virtual instance over the tap interface.
+  NETWORK=vde NUM_SESSIONS=9 ./run.sh
 
 Automatic test initialization
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -213,6 +184,9 @@ be reused again with this virtual network.
 
 Resources
 ---------
+
+Patches for old vde2 releases. The patches for the current vde-2 are in
+the ``patches/vde-2/`` directory of the qemu-batman repository.
 
 * :download:`vde2-2.2.3_colour.patch`
 * :download:`vde2-2.3.1-wirefilter-ethertype.patch`
