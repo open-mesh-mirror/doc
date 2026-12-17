@@ -18,10 +18,12 @@ h2. Getting started
 
 The pages below build on each other. A good reading order is:
 
-# Set up the basic environment with :doc:`OpenWrt_in_QEMU`. It provides the scripts (<code>virtual-network.sh</code>, <code>run.sh</code> and <code>test-init.sh</code>) which are reused by all other pages.
+# Set up the basic environment with [[OpenWrt in QEMU]]. It uses the scripts from the "qemu-batman repository":https://git.open-mesh.org/qemu-batman.git/ (<code>setup-network.sh</code>, <code>run.sh</code> and the <code>test-init.sh</code> examples) which are reused by all other pages.
 # Optionally switch to the [[Kernel hacking Debian image]] when kernel modules should be developed and debugged extensively.
 # Replace or extend the simple virtual network to create more interesting topologies.
 # Use the debugging helpers to analyze the behavior of the nodes.
+
+Tests can also run without interaction, e.g. from scripts or coding agents. <code>run.sh</code> provides a [[OpenWrt in QEMU#Batch-mode|batch mode]] for this.
 
 h2. Virtual Instances
 
