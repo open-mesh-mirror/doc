@@ -41,6 +41,10 @@ The pages below build on each other. A good reading order is:
    interesting topologies.
 #. Use the debugging helpers to analyze the behavior of the nodes.
 
+Tests can also run without interaction, e.g. from scripts or coding
+agents. ``run.sh`` provides a
+:ref:`batch mode <devtools-openwrt-in-qemu-batch-mode>` for this.
+
 Virtual instances
 -----------------
 

@@ -213,6 +213,7 @@ experience. It is configured with:
   CONFIG_NO_HZ_IDLE=y
   CONFIG_CPU_IDLE_GOV_HALTPOLL=y
   CONFIG_PVPANIC=y
+  CONFIG_PVPANIC_MMIO=y
   
   # to select CONFIG_NET_CRC32C for skb_crc32c
   CONFIG_NVME_TCP=y
@@ -369,19 +370,14 @@ The
 can mostly be reused. There are only minimal adjustments
 required.
 
-The BASE_IMG is of course no longer the same because a new image
-“debian.qcow2” was created for our new environment. The image also
-doesn’t contain a bootloader or kernel anymore. The kernel must now be
-supplied manually to qemu.
+The image is selected with ``IMAGE=debian``. It uses the image
+“debian.qcow2” which was created for our new environment. The image
+also doesn’t contain a bootloader or kernel anymore. The kernel is
+supplied directly to qemu. Its path can be changed with ``KERNEL``:
 
 .. code-block:: sh
 
-  BASE_IMG=debian.qcow2
-  BASE_IMG_FMT=qcow2
-  BOOTARGS+=("-bios" "qboot/build/bios.bin")
-  BOOTARGS+=("-kernel" "linux-next/arch/x86/boot/bzImage")
-  BOOTARGS+=("-append" "root=/dev/sda rw console=hvc0 nokaslr tsc=reliable no_timer_check noreplace-smp rootfstype=ext4 rcupdate.rcu_expedited=1 reboot=t pci=lastbus=0 i8042.direct=1 i8042.dumbkbd=1 i8042.nopnp=1 i8042.noaux=1 no_hash_pointers")
-  BOOTARGS+=("-device" "virtconsole,chardev=charconsole0,id=console0")
+  IMAGE=debian KERNEL=linux-next/arch/x86/boot/bzImage ./run.sh
 
 It is also recommended to use linux-next/vmlinux instead of bzImage with
 qemu 4.0.0 (or later)
@@ -392,34 +388,78 @@ Automatic test initialization
 The
 :ref:`test-init.sh from the OpenWrt environment <devtools-openwrt-in-qemu-automatic-test-initialization>`
 is always test specific. But its main
-functionality is still the same as before. A simple example would be:
+functionality and the structure for the batch mode are still the same
+as before. A simple example would be:
 
 .. code-block:: sh
 
   cat > test-init.sh << "EOF"
   #! /bin/sh
 
-  set -e
+  # 02:ba:de:af:fe:01 -> 1
+  NODE_ID=$((0x$(cut -d: -f6 /sys/class/net/enp0s1/address)))
 
-  ## get internet access
-  dhclient enp0s2
+  setup() {
+      ## get internet access
+      dhclient enp0s2
 
-  ## Simple batman-adv setup
+      ## Simple batman-adv setup
 
-  # ip link add dummy0 type dummy
-  ip link set up dummy0
+      ip link add dummy0 type dummy
+      ip link set up dummy0
 
-  rmmod batman-adv || true
-  insmod /host/batman-adv/net/batman-adv/batman-adv.ko
-  /host/batctl/batctl routing_algo BATMAN_IV
-  /host/batctl/batctl if add dummy0
-  /host/batctl/batctl it 5000
-  /host/batctl/batctl if add enp0s1
-  ip link set up dev enp0s1
-  ip link set up dev bat0
+      rmmod batman-adv || true
+      insmod /host/batman-adv/net/batman-adv/batman-adv.ko
+      /host/batctl/batctl routing_algo BATMAN_IV
+      /host/batctl/batctl if add dummy0
+      /host/batctl/batctl it 5000
+      /host/batctl/batctl if add enp0s1
+      ip link set up dev enp0s1
+      ip link set up dev bat0
+      ip addr add 10.0.0.$NODE_ID/24 dev bat0
+  }
+
+  # only executed in batch mode
+  run_test() {
+      for node in $(seq 1 "$(cat /host/machines/batch)"); do
+          # give the mesh some time to come up
+          for i in $(seq 1 30); do
+              ping -c 1 -W 1 10.0.0.$node >/dev/null && break
+              sleep 1
+          done
+          ping -c 1 -W 1 10.0.0.$node
+      done
+  }
+
+  # wait until all instances reached this point
+  barrier() {
+      touch /host/machines/barrier-$1-$NODE_ID
+      while [ "$(ls /host/machines/barrier-$1-* | wc -l)" -lt "$(cat /host/machines/batch)" ]; do
+          sleep 1
+      done
+  }
+
+  if [ -e /host/machines/batch ]; then
+      (set -e; setup; run_test)
+      rc=$?
+      barrier done
+      echo "TEST-RESULT: $rc" > /dev/console
+      sync
+      poweroff -f
+  fi
+
+  setup
   EOF
 
   chmod +x test-init.sh
+
+When batman-adv is built into the kernel (``CONFIG_BATMAN_ADV=y``), the
+``rmmod``/``insmod`` lines must be dropped. A complete test then runs
+without root rights or a screen session:
+
+.. code-block:: sh
+
+  IMAGE=debian NETWORK=mcast NUM_SESSIONS=2 BATCH=1 ./run.sh
 
 Start
 ~~~~~
