@@ -187,13 +187,19 @@ VM instances bringup
 
 The :ref:`run.sh from the OpenWrt environment <devtools-openwrt-in-qemu-vm-instances-bringup>`
 can mostly be reused. There are only minimal
-adjustments required. The virtual network tap NIC has to be replaced
-with a vde NIC.
+adjustments required. A vde NIC has to be added as additional
+``NETWORK`` type:
 
 .. code-block:: diff
 
-  -          -nic tap,ifname=tap$i,script=no,downscript=no,model=virtio,mac=02:ba:de:af:fe:"${twodigit_id}" \
-  +          -nic vde,sock=num${i}.ctl,port=1,model=virtio,mac=02:ba:de:af:fe:"${twodigit_id}" \
+       mcast)
+           MESH_NIC="socket,mcast=230.0.0.1:1234,localaddr=127.0.0.1,model=virtio,mac=${mac}"
+           ;;
+  +    vde)
+  +        MESH_NIC="vde,sock=num${i}.ctl,port=1,model=virtio,mac=${mac}"
+  +        ;;
+
+The instances are then started with ``NETWORK=vde ./run.sh``.
 
 It is also possible to have both (just with different mac addresses) to
 allow SSH access to the virtual instance over the tap interface.
