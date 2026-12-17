@@ -62,9 +62,9 @@ storage space
   sudo sh -c 'cat > debian/etc/boot.d/test-init << "EOF"
   #!/bin/sh
 
-  MAC_PART="$(ip link show enp0s1 | awk "/ether/ {print \$2}"| sed -e "s/.*://" -e "s/[\\n\\ ].*//"|awk "{print (\"0x\"\$1)*1 }")"
-  IP_PART="$(echo $MAC_PART|awk "{ print \$1+50 }")"
-  NODE_NR="$(echo $MAC_PART|awk "{ printf(\"%02d\", \$1) }")"
+  NODE_ID="$((0x$(cut -d: -f6 /sys/class/net/enp0s1/address)))"
+  IP_PART="$((NODE_ID + 50))"
+  NODE_NR="$(printf "%02d" "$NODE_ID")"
   ip addr add 192.168.251.${IP_PART}/24 dev enp0s1
   ip link set up dev enp0s1
   hostname "node"$NODE_NR
